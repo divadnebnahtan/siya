@@ -147,3 +147,43 @@ func TestGetPositionsConvertsSpeed(t *testing.T) {
 		t.Fatalf("unexpected positions: %+v", positions)
 	}
 }
+
+func TestGetEvent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "Basic abc" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		switch r.URL.Path {
+		case "/api/events/42":
+			_, err := io.WriteString(w, `{"id":42,"type":"geofenceEnter","eventTime":"2026-01-02T00:00:00Z","deviceId":7,"positionId":9,"geofenceId":3,"maintenanceId":0,"attributes":{"alarm":"sos"}}`)
+			if err != nil {
+				t.Errorf("write response: %v", err)
+			}
+		case "/api/events/43":
+			http.NotFound(w, r)
+		default:
+			t.Errorf("unexpected route: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := traccar.NewClient(server.URL+"/api", "Basic abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err := client.GetEvent(42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event.ID != 42 || event.Type != "geofenceEnter" || event.EventTime.Unix() != 1767312000 ||
+		event.DeviceID != 7 || event.PositionID != 9 || event.GeofenceID != 3 || event.Attributes["alarm"] != "sos" {
+		t.Fatalf("unexpected event: %+v", event)
+	}
+
+	event, err = client.GetEvent(43)
+	var statusErr *traccar.HTTPError
+	if event != nil || !errors.As(err, &statusErr) || statusErr.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected HTTP 404, got event %v and error %v", event, err)
+	}
+}

@@ -107,6 +107,16 @@ func (c *Client) GetPositions(req GetPositionsRequest) (GetPositionsResponse, er
 	return positions, nil
 }
 
+func (c *Client) GetEvent(id int64) (*Event, error) {
+	var event Event
+	err := c.get("/events/"+strconv.FormatInt(id, 10), nil, &event)
+	if err != nil {
+		return nil, err
+	}
+
+	return &event, nil
+}
+
 func (c *Client) get(route string, query url.Values, out any) error {
 	if c == nil || c.httpClient == nil || c.baseURL == "" {
 		return errors.New("uninitialized Traccar client")
