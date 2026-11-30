@@ -38,7 +38,7 @@ func NewClient(baseURL, token string) (*Client, error) {
 	return &Client{
 		baseURL:    baseURL,
 		token:      token,
-		httpClient: &http.Client{},
+		httpClient: &http.Client{Timeout: 10 * time.Second},
 	}, nil
 }
 
@@ -74,6 +74,7 @@ func (c *Client) GetDevices(req GetDevicesRequest) (GetDevicesResponse, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return devices, nil
 }
 
@@ -97,11 +98,12 @@ func (c *Client) GetPositions(req GetPositionsRequest) (GetPositionsResponse, er
 	if err != nil {
 		return nil, err
 	}
-	// Traccar returns speed in knots. Convert at the API boundary.
-	const kilometresPerHourPerKnot = 1.852
+
+	const kmPhPkn = 1.852 // convert knots to km/h
 	for i := range positions {
-		positions[i].Speed *= kilometresPerHourPerKnot
+		positions[i].Speed *= kmPhPkn
 	}
+
 	return positions, nil
 }
 
@@ -115,10 +117,12 @@ func (c *Client) get(route string, query url.Values, out any) error {
 	if encoded != "" {
 		endpoint += "?" + encoded
 	}
+
 	request, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("build Traccar GET %s: %w", route, err)
 	}
+
 	request.Header.Set("Accept", "application/json")
 	if c.token != "" {
 		request.Header.Set("Authorization", c.token)
@@ -134,6 +138,7 @@ func (c *Client) get(route string, query url.Values, out any) error {
 	if err != nil {
 		return fmt.Errorf("read Traccar GET %s response: %w", route, err)
 	}
+
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		statusErr := &HTTPError{StatusCode: response.StatusCode, Status: response.Status, Body: string(body)}
 		return fmt.Errorf("unexpected status for Traccar GET %s: %w", route, statusErr)
@@ -146,7 +151,6 @@ func (c *Client) get(route string, query url.Values, out any) error {
 	return nil
 }
 
-// HTTPError describes a non-success response from Traccar.
 type HTTPError struct {
 	StatusCode int
 	Status     string
