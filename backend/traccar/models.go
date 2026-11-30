@@ -64,3 +64,14 @@ type Position struct {
 }
 
 type GetPositionsResponse []Position
+
+type Event struct {
+	ID            int64          `json:"id"`
+	Type          string         `json:"type"`
+	EventTime     time.Time      `json:"eventTime"`
+	DeviceID      int64          `json:"deviceId"`
+	PositionID    int64          `json:"positionId"`
+	GeofenceID    int64          `json:"geofenceId"`
+	MaintenanceID int64          `json:"maintenanceId"`
+	Attributes    map[string]any `json:"attributes"`
+}
