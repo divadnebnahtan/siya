@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/divadnebnahtan/siya/backend/state"
 )
@@ -15,14 +18,14 @@ import (
 func TestRun(t *testing.T) {
 	for _, tc := range []struct {
 		name, positions string
-		wantError       bool
+		failFirst       bool
 	}{
 		{name: "success", positions: `[
 			{"id":9,"deviceId":7,"fixTime":"2026-01-02T00:00:00Z","speed":10,"attributes":{"motion":false}},
 			{"id":8,"deviceId":7,"fixTime":"2026-01-01T00:00:00Z","speed":5},
 			{"id":10,"deviceId":99}
 		]`},
-		{name: "invalid positions", positions: "[", wantError: true},
+		{name: "recovers after invalid positions", positions: `[{"id":9,"deviceId":7,"fixTime":"2026-01-02T00:00:00Z","speed":10,"attributes":{"motion":false}}]`, failFirst: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -30,6 +33,7 @@ func TestRun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var positionRequests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.RawQuery != "" {
 					t.Errorf("unexpected query: %q", r.URL.RawQuery)
@@ -40,6 +44,9 @@ func TestRun(t *testing.T) {
 					body = `[{"id":8,"name":"No fix"},{"id":7,"name":"test"}]`
 				case "/api/positions":
 					body = tc.positions
+					if positionRequests.Add(1) == 1 && tc.failFirst {
+						body = "["
+					}
 				default:
 					t.Errorf("unexpected route: %s", r.URL.Path)
 					http.NotFound(w, r)
@@ -56,33 +63,38 @@ func TestRun(t *testing.T) {
 			t.Setenv("TRACCAR_EMAIL", "user@example.com")
 			t.Setenv("TRACCAR_PASSWORD", "password")
 
-			path := filepath.Join(t.TempDir(), "stdout")
-			out, err := os.Create(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			runErr := run(out)
-			err = out.Close()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if (runErr != nil) != tc.wantError {
-				t.Fatalf("run() error = %v, want error: %v", runErr, tc.wantError)
-			}
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if tc.wantError {
-				if len(data) != 0 {
-					t.Fatalf("unexpected output on error: %s", data)
+			stop := make(chan os.Signal, 1)
+			timeout := time.AfterFunc(5*time.Second, func() {
+				select {
+				case stop <- os.Interrupt:
+				default:
 				}
-				return
+			})
+			defer timeout.Stop()
+			out := &snapshotOutput{stop: stop}
+			var diagnostics bytes.Buffer
+
+			err = run(stop, out, &diagnostics, time.Millisecond)
+			if err != nil {
+				t.Fatal(err)
 			}
+			if out.writes != 2 {
+				t.Fatalf("got %d snapshots, want 2; diagnostics: %s", out.writes, &diagnostics)
+			}
+			wantRequests := int32(2)
+			if tc.failFirst {
+				wantRequests++
+			}
+			if got := positionRequests.Load(); got != wantRequests {
+				t.Fatalf("got %d position requests, want %d", got, wantRequests)
+			}
+			if strings.Contains(diagnostics.String(), "decode Traccar GET /positions") != tc.failFirst {
+				t.Fatalf("unexpected diagnostics: %s", &diagnostics)
+			}
+			data := out.Bytes()
 			var locations []state.Location
 
-			err = json.Unmarshal(data, &locations)
+			err = json.NewDecoder(bytes.NewReader(data)).Decode(&locations)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,4 +109,22 @@ func TestRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+type snapshotOutput struct {
+	bytes.Buffer
+	stop   chan<- os.Signal
+	writes int
+}
+
+func (o *snapshotOutput) Write(data []byte) (int, error) {
+	n, err := o.Buffer.Write(data)
+	o.writes++
+	if o.writes == 2 {
+		select {
+		case o.stop <- os.Interrupt:
+		default:
+		}
+	}
+	return n, err
 }
