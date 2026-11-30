@@ -85,7 +85,9 @@ func TestRun(t *testing.T) {
 			if tc.failFirst {
 				wantRequests++
 			}
-			if got := positionRequests.Load(); got != wantRequests {
+
+			got := positionRequests.Load()
+			if got != wantRequests {
 				t.Fatalf("got %d position requests, want %d", got, wantRequests)
 			}
 			if strings.Contains(diagnostics.String(), "decode Traccar GET /positions") != tc.failFirst {
