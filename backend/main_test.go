@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/divadnebnahtan/siya/backend/state"
+	"github.com/gorilla/websocket"
 )
 
 func TestRun(t *testing.T) {
@@ -40,6 +41,9 @@ func TestRun(t *testing.T) {
 				}
 				var body string
 				switch r.URL.Path {
+				case "/api/session":
+					http.NotFound(w, r)
+					return
 				case "/api/devices":
 					body = `[{"id":8,"name":"No fix"},{"id":7,"name":"test"}]`
 				case "/api/positions":
@@ -71,7 +75,7 @@ func TestRun(t *testing.T) {
 				}
 			})
 			defer timeout.Stop()
-			out := &snapshotOutput{stop: stop}
+			out := &snapshotOutput{stop: stop, limit: 2}
 			var diagnostics bytes.Buffer
 
 			err = run(stop, out, &diagnostics, time.Millisecond)
@@ -117,16 +121,109 @@ type snapshotOutput struct {
 	bytes.Buffer
 	stop   chan<- os.Signal
 	writes int
+	limit  int
 }
 
 func (o *snapshotOutput) Write(data []byte) (int, error) {
 	n, err := o.Buffer.Write(data)
 	o.writes++
-	if o.writes == 2 {
+	if o.writes == o.limit {
 		select {
 		case o.stop <- os.Interrupt:
 		default:
 		}
 	}
 	return n, err
+}
+
+func TestRunStreamsUpdatesBeforeNextRESTPoll(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".env", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var requests atomic.Int32
+	upgrade := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/devices":
+			fmt.Fprint(w, `[{"id":7,"name":"Tracker"}]`)
+		case "/api/positions":
+			requests.Add(1)
+			fmt.Fprint(w, `[]`)
+		case "/api/session":
+			if r.Method != http.MethodPost || r.FormValue("email") != "user@example.com" || r.FormValue("password") != "password" {
+				t.Error("unexpected session login")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "JSESSIONID", Value: "test-session", Path: "/"})
+			fmt.Fprint(w, `{}`)
+		case "/api/socket":
+			cookie, err := r.Cookie("JSESSIONID")
+			if err != nil || cookie.Value != "test-session" {
+				t.Error("missing Traccar session cookie")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			conn, err := upgrade.Upgrade(w, r, nil)
+			if err != nil {
+				t.Errorf("upgrade WebSocket: %v", err)
+				return
+			}
+			defer conn.Close()
+			for _, frame := range []string{
+				`{}`,
+				`{"positions":[{"deviceId":7,"fixTime":"2026-01-02T00:00:00Z","latitude":1,"speed":10}]}`,
+				`{"devices":[{"id":7,"name":"Renamed"}],"positions":[{"deviceId":7,"fixTime":"2026-01-02T00:00:01Z","latitude":2,"speed":20}]}`,
+			} {
+				if err := conn.WriteMessage(websocket.TextMessage, []byte(frame)); err != nil {
+					t.Errorf("write WebSocket frame: %v", err)
+					return
+				}
+			}
+			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			conn.ReadMessage()
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("TRACCAR_BASE_URL", server.URL+"/api")
+	t.Setenv("TRACCAR_EMAIL", "user@example.com")
+	t.Setenv("TRACCAR_PASSWORD", "password")
+
+	stop := make(chan os.Signal, 1)
+	timeout := time.AfterFunc(5*time.Second, func() {
+		select {
+		case stop <- os.Interrupt:
+		default:
+		}
+	})
+	defer timeout.Stop()
+	out := &snapshotOutput{stop: stop, limit: 3}
+	var diagnostics bytes.Buffer
+	if err := run(stop, out, &diagnostics, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if out.writes != 3 || requests.Load() != 1 {
+		t.Fatalf("got %d snapshots and %d REST position requests; diagnostics: %s", out.writes, requests.Load(), &diagnostics)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(out.Bytes()))
+	for i, wantName := range []string{"Tracker", "Tracker", "Renamed"} {
+		var locations []state.Location
+		if err := decoder.Decode(&locations); err != nil {
+			t.Fatal(err)
+		}
+		if len(locations) != 1 || locations[0].Name != wantName {
+			t.Fatalf("snapshot %d: unexpected locations: %+v", i, locations)
+		}
+		if i == 0 {
+			continue
+		}
+		position := locations[0].Position
+		if position == nil || position.Latitude != float64(i) || position.Speed != float64(i)*18.52 {
+			t.Fatalf("snapshot %d: unexpected position: %+v", i, position)
+		}
+	}
 }

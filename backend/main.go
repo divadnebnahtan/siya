@@ -22,14 +22,14 @@ func main() {
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(stop)
 
-	err := run(stop, os.Stdout, os.Stderr, pollInterval)
+	err := run(stop, os.Stdout, os.Stderr)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(stop <-chan os.Signal, out, diagnostics io.Writer, interval time.Duration) error {
+func run(stop <-chan os.Signal, out, log io.Writer) error {
 	env, err := config.Load()
 	if err != nil {
 		return err
@@ -42,49 +42,114 @@ func run(stop <-chan os.Signal, out, diagnostics io.Writer, interval time.Durati
 
 	var store state.Store
 	encoder := json.NewEncoder(out)
+	_, changed := store.Snapshot()
+
+	writeSnapshot := func() error {
+		locations, nextChange := store.Snapshot()
+		changed = nextChange
+
+		if err := encoder.Encode(locations); err != nil {
+			return fmt.Errorf("write locations: %w", err)
+		}
+
+		return nil
+	}
+
+	done := make(chan struct{})
+	defer close(done)
+
+	messages := make(chan locationUpdate)
+	refreshes := make(chan locationUpdate, 1)
 	timer := time.NewTimer(0)
+
 	defer timer.Stop()
+
+	var streaming, refreshing, startedStream bool
 
 	for {
 		select {
 		case <-stop:
 			return nil
+
 		case <-timer.C:
-		}
+			refreshing = true
+			go func() { refreshes <- fetchLocations(client) }()
 
-		err := refreshLocations(client, &store)
-		select {
-		case <-stop:
-			return nil
-		default:
-		}
+		case result := <-refreshes:
+			refreshing = false
+			if !startedStream {
+				startedStream = true
+				go streamLocations(client, env, done, messages)
+			}
 
-		if err != nil {
-			fmt.Fprintf(diagnostics, "refresh locations: %v\n", err)
-		} else {
-			locations, _ := store.Snapshot()
-			err := encoder.Encode(locations)
+			if streaming {
+				continue
+			}
+
+			err := result.err
+			if err == nil {
+				err = applyLocations(&store, result.update.Devices, result.update.Positions, result.receivedAt, false)
+			}
+
 			if err != nil {
-				return fmt.Errorf("write locations: %w", err)
+				fmt.Fprintf(log, "refresh locations: %v\n", err)
+			} else if err := writeSnapshot(); err != nil {
+				return err
+			}
+
+			timer.Reset(pollInterval)
+
+		case message := <-messages:
+			if message.err != nil {
+				fmt.Fprintf(log, "Traccar stream: %v\n", message.err)
+				if streaming {
+					streaming = false
+					if !refreshing {
+						timer.Reset(0)
+					}
+				}
+				continue
+			}
+
+			if err := applyLocations(&store, message.update.Devices, message.update.Positions, message.receivedAt, true); err != nil {
+				fmt.Fprintf(log, "refresh streamed locations: %v\n", err)
+				continue
+			}
+
+			if !streaming {
+				streaming = true
+				timer.Stop()
+			}
+
+			select {
+			case <-changed:
+				if err := writeSnapshot(); err != nil {
+					return err
+				}
+			default:
 			}
 		}
-		timer.Reset(interval)
 	}
 }
 
-func refreshLocations(client *traccar.Client, store *state.Store) error {
+func fetchLocations(client *traccar.Client) locationUpdate {
 	devices, err := client.GetDevices(traccar.GetDevicesRequest{})
 	if err != nil {
-		return err
+		return locationUpdate{err: err}
 	}
 
 	positions, err := client.GetPositions(traccar.GetPositionsRequest{})
 	if err != nil {
-		return err
+		return locationUpdate{err: err}
 	}
 
-	receivedAt := time.Now()
+	return locationUpdate{
+		update:     traccar.SocketUpdate{Devices: devices, Positions: positions},
+		receivedAt: time.Now(),
+	}
+}
 
+func applyLocations(store *state.Store, devices []traccar.Device, positions []traccar.Position, receivedAt time.Time, incremental bool) error {
 	byID := make(map[int64]state.Location, len(devices))
 	batch := make([]state.Location, 0, len(devices)+len(positions))
 
@@ -105,7 +170,13 @@ func refreshLocations(client *traccar.Client, store *state.Store) error {
 		location, ok := byID[position.DeviceID]
 
 		if !ok {
-			continue
+			if !incremental {
+				continue
+			}
+			location, ok = store.Get(position.DeviceID)
+			if !ok {
+				location = state.Location{ID: position.DeviceID, Source: "traccar"}
+			}
 		}
 
 		location.Position = &state.Position{
@@ -123,7 +194,7 @@ func refreshLocations(client *traccar.Client, store *state.Store) error {
 		batch = append(batch, location)
 	}
 
-	err = store.Upsert(batch...)
+	err := store.Upsert(batch...)
 	if err != nil {
 		return fmt.Errorf("update locations: %w", err)
 	}
