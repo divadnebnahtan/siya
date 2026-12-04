@@ -99,12 +99,16 @@ func (c *Client) GetPositions(req GetPositionsRequest) (GetPositionsResponse, er
 		return nil, err
 	}
 
+	convertPositionSpeeds(positions)
+
+	return positions, nil
+}
+
+func convertPositionSpeeds(positions []Position) {
 	const kmPhPkn = 1.852 // convert knots to km/h
 	for i := range positions {
 		positions[i].Speed *= kmPhPkn
 	}
-
-	return positions, nil
 }
 
 func (c *Client) GetEvent(id int64) (*Event, error) {
