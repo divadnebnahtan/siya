@@ -104,7 +104,7 @@ func run(sigs <-chan os.Signal, out, log io.Writer) error {
 				}
 			}
 
-			poll.Reset(config.PollInterval)
+			poll.Reset(env.PollInterval)
 
 		case update := <-socketUpdates:
 			// error from websocket

@@ -34,7 +34,7 @@ func StreamLocations(client *Client, env config.Environment, done <-chan struct{
 		}
 
 		// one off
-		timer := time.NewTimer(config.SocketRetryInterval)
+		timer := time.NewTimer(client.timing.SocketRetryInterval)
 
 		// wait until shutdown or loop on timer end (next loop creates new timer)
 		select {
@@ -70,11 +70,11 @@ func (c *Client) StreamUpdates(email, password string, stop <-chan struct{}, cal
 	// note defer is LIFO
 	defer close(done)
 
-	go keepAlive(conn, stop, done)
+	go c.keepAlive(conn, stop, done)
 
 	// block while reading updates until readUpdates errors
 	// (or when stop or ping fail closes conn)
-	return readUpdates(conn, callback)
+	return c.readUpdates(conn, callback)
 }
 
 func (c *Client) openSession(email, password string) (http.CookieJar, error) {
@@ -127,7 +127,7 @@ func (c *Client) dialSocket(jar http.CookieJar) (*websocket.Conn, error) {
 
 	// a dialer upgrades an HTTP connection into a WS one
 	// jar lets it stay authenticated and whatnot
-	dialer := websocket.Dialer{Jar: jar, Proxy: http.ProxyFromEnvironment, HandshakeTimeout: config.SocketHandshakeTimeout}
+	dialer := websocket.Dialer{Jar: jar, Proxy: http.ProxyFromEnvironment, HandshakeTimeout: c.timing.SocketHandshakeTimeout}
 	// dialer.Dial() runs the handshake
 	conn, response, err := dialer.Dial(endpoint.String(), nil)
 	if err != nil {
@@ -139,8 +139,8 @@ func (c *Client) dialSocket(jar http.CookieJar) (*websocket.Conn, error) {
 	return conn, nil
 }
 
-func keepAlive(conn *websocket.Conn, stop, done <-chan struct{}) {
-	ticker := time.NewTicker(config.SocketKeepAliveInterval)
+func (c *Client) keepAlive(conn *websocket.Conn, stop, done <-chan struct{}) {
+	ticker := time.NewTicker(c.timing.SocketKeepAliveInterval)
 	defer ticker.Stop()
 
 	for {
@@ -154,7 +154,7 @@ func keepAlive(conn *websocket.Conn, stop, done <-chan struct{}) {
 			// send a ping frame with a write deadline
 			// usually due to clogged TCP send buffer, dead/stalled peer
 			// only verifies write. pong handled in readUpdates()
-			err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(config.SocketWriteTimeout))
+			err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(c.timing.SocketWriteTimeout))
 			if err != nil {
 				conn.Close()
 				return
@@ -163,16 +163,16 @@ func keepAlive(conn *websocket.Conn, stop, done <-chan struct{}) {
 	}
 }
 
-func readUpdates(conn *websocket.Conn, callback func(LocationUpdate)) error {
+func (c *Client) readUpdates(conn *websocket.Conn, callback func(LocationUpdate)) error {
 	// register callback whenever socket gets a pong
 	// pushes read idle timeout forward
 	conn.SetPongHandler(func(string) error {
-		return conn.SetReadDeadline(time.Now().Add(config.SocketIdleTimeout))
+		return conn.SetReadDeadline(time.Now().Add(c.timing.SocketIdleTimeout))
 	})
 
 	// read JSON messages from socket until err
 	for {
-		err := conn.SetReadDeadline(time.Now().Add(config.SocketIdleTimeout))
+		err := conn.SetReadDeadline(time.Now().Add(c.timing.SocketIdleTimeout))
 		if err != nil {
 			return fmt.Errorf("set Traccar socket deadline: %w", err)
 		}
