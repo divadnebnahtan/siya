@@ -15,19 +15,20 @@ type Location struct {
 	Position *Position `json:"position,omitempty"`
 }
 
+// TODO: check units
 type Position struct {
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
-	Altitude  float64 `json:"altitude"` // m
-	Speed     float64 `json:"speed"`    // km/h
-	Course    float64 `json:"course"`   // deg
-	Accuracy  float64 `json:"accuracy"` // m
+	Altitude  float64 `json:"altitude"`
+	Speed     float64 `json:"speed"`
+	Course    float64 `json:"course"`
+	Accuracy  float64 `json:"accuracy"`
 	Valid     bool    `json:"valid"`
 
 	Motion        *bool    `json:"motion,omitempty"`
-	Distance      *float64 `json:"distance,omitempty"`      // m
-	TotalDistance *float64 `json:"totalDistance,omitempty"` // m
-	BatteryLevel  *float64 `json:"batteryLevel,omitempty"`  // %
+	Distance      *float64 `json:"distance,omitempty"`
+	TotalDistance *float64 `json:"totalDistance,omitempty"`
+	BatteryLevel  *float64 `json:"batteryLevel,omitempty"`
 	Charging      *bool    `json:"charging,omitempty"`
 
 	ObservedAt time.Time `json:"observedAt"`
@@ -65,15 +66,18 @@ func (p Position) validate() error {
 			return fmt.Errorf("invalid %s", field.name)
 		}
 	}
+
 	if p.ObservedAt.IsZero() || p.ReceivedAt.IsZero() {
 		return fmt.Errorf("position requires observation and receipt times")
 	}
+
 	for _, stamp := range []time.Time{p.ObservedAt, p.ServerTime, p.ReceivedAt} {
 		year := stamp.UTC().Year()
 		if year < 0 || year > 9999 {
 			return fmt.Errorf("position timestamp is outside the JSON year range")
 		}
 	}
+
 	return nil
 }
 
@@ -82,6 +86,7 @@ func inRange(value, min, max float64) bool {
 }
 
 func (l Location) clone() Location {
+	// copy pointers too so callers cannot mutate the store through a returned value
 	if l.Position != nil {
 		p := *l.Position
 		p.Motion = clonePointer(p.Motion)
