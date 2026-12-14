@@ -30,7 +30,7 @@ Disadvantages
 - [x] Fetch devices and latest positions from Traccar (REST).
 - [x] Store latest positions in memory.
 - [X] Refresh locations continuously (REST).
-- [ ] Refresh locations continuously (websockets).
+- [X] Refresh locations continuously (websockets).
 - [ ] Setup Chi API.
 - [ ] Stream live locations (REST).
 - [ ] Stream live locations (websockets).
