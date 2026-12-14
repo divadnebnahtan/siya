@@ -51,7 +51,6 @@ type Device struct {
 	Attributes map[string]any `json:"attributes"`
 }
 
-// TODO: Check units
 type Position struct {
 	ID       int64  `json:"id"`
 	DeviceID int64  `json:"deviceId"`
@@ -62,16 +61,16 @@ type Position struct {
 	ServerTime time.Time `json:"serverTime"`
 
 	Valid     bool    `json:"valid"`
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-	Altitude  float64 `json:"altitude"`
-	Speed     float64 `json:"speed"`
-	Course    float64 `json:"course"`
+	Latitude  float64 `json:"latitude"`  // decimal deg
+	Longitude float64 `json:"longitude"` // decimal deg
+	Altitude  float64 `json:"altitude"`  // m above sea level
+	Speed     float64 `json:"speed"`     // knots
+	Course    float64 `json:"course"`    // deg clockwise from TN
 	Address   *string `json:"address"`
-	Accuracy  float64 `json:"accuracy"`
+	Accuracy  float64 `json:"accuracy"` // m
 
 	Network    map[string]any `json:"network"`
-	Attributes map[string]any `json:"attributes"`
+	Attributes map[string]any `json:"attributes"` // distance and totalDistance: m, batteryLevel: & (0–100).
 }
 
 type Event struct {

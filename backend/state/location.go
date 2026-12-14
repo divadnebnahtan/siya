@@ -15,20 +15,19 @@ type Location struct {
 	Position *Position `json:"position,omitempty"`
 }
 
-// TODO: check units
 type Position struct {
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-	Altitude  float64 `json:"altitude"`
-	Speed     float64 `json:"speed"`
-	Course    float64 `json:"course"`
-	Accuracy  float64 `json:"accuracy"`
+	Latitude  float64 `json:"latitude"`  // decimal deg
+	Longitude float64 `json:"longitude"` // decimal deg
+	Altitude  float64 `json:"altitude"`  // m above sea level
+	Speed     float64 `json:"speed"`     // km/h
+	Course    float64 `json:"course"`    // deg clockwise from TN
+	Accuracy  float64 `json:"accuracy"`  // m
 	Valid     bool    `json:"valid"`
 
 	Motion        *bool    `json:"motion,omitempty"`
-	Distance      *float64 `json:"distance,omitempty"`
-	TotalDistance *float64 `json:"totalDistance,omitempty"`
-	BatteryLevel  *float64 `json:"batteryLevel,omitempty"`
+	Distance      *float64 `json:"distance,omitempty"`      // m (diff from last fix)
+	TotalDistance *float64 `json:"totalDistance,omitempty"` // m (cumulative)
+	BatteryLevel  *float64 `json:"batteryLevel,omitempty"`  // % (0-100)
 	Charging      *bool    `json:"charging,omitempty"`
 
 	ObservedAt time.Time `json:"observedAt"`
