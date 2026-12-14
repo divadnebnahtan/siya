@@ -117,20 +117,21 @@ func run(sigs <-chan os.Signal, out, log io.Writer) error {
 				socketUpdating = false
 				continue
 			}
+
 			// write streamed update to store
 			// applyLocations > store.Upsert > close(changed)
 			err := store.ApplyTraccarUpdate(update, true)
 			if err != nil {
 				fmt.Fprintf(log, "refresh streamed locations: %v\n", err)
-				continue
+			} else {
+				// only set to true after the first stream request (triggered after a successful REST) is successful
+				// ORDER: startup -> REST req -> REST resp -> socket req -> socket resp -> stop REST
+				// also allows stream to come back online after error
+				socketUpdating = true
+				poll.Stop()
 			}
 
-			// only set to true after the first stream request (triggered after a successful REST) is successful
-			// ORDER: startup -> REST req -> REST resp -> socket req -> socket resp -> stop REST
-			// also allows recovery after error
-			socketUpdating = true
-			poll.Stop()
-			// non-blocking: if changed channel is closed at check time, print snapshot to output stream
+			// stream update can change snapshot even if some positions rejected or error
 			select {
 			case <-changed:
 				changed, err = writeSnapshot(&store, encoder)
