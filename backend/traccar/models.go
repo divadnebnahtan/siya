@@ -2,6 +2,14 @@ package traccar
 
 import "time"
 
+type LocationUpdate struct {
+	Devices    []Device   `json:"devices"`
+	Positions  []Position `json:"positions"`
+	Events     []Event    `json:"events"`
+	ReceivedAt time.Time  `json:"-"`
+	Err        error      `json:"-"`
+}
+
 type GetDevicesRequest struct {
 	All               *bool
 	UserID            *int64
@@ -12,6 +20,17 @@ type GetDevicesRequest struct {
 	Offset            *int
 	Keyword           string
 }
+
+type GetDevicesResponse []Device
+
+type GetPositionsRequest struct {
+	DeviceID *int64
+	From     *time.Time
+	To       *time.Time
+	IDs      []int64
+}
+
+type GetPositionsResponse []Position
 
 type Device struct {
 	ID       int64  `json:"id"`
@@ -32,15 +51,7 @@ type Device struct {
 	Attributes map[string]any `json:"attributes"`
 }
 
-type GetDevicesResponse []Device
-
-type GetPositionsRequest struct {
-	DeviceID *int64
-	From     *time.Time
-	To       *time.Time
-	IDs      []int64
-}
-
+// TODO: Check units
 type Position struct {
 	ID       int64  `json:"id"`
 	DeviceID int64  `json:"deviceId"`
@@ -62,8 +73,6 @@ type Position struct {
 	Network    map[string]any `json:"network"`
 	Attributes map[string]any `json:"attributes"`
 }
-
-type GetPositionsResponse []Position
 
 type Event struct {
 	ID            int64          `json:"id"`
