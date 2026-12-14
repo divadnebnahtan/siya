@@ -47,7 +47,7 @@ func (s *Store) ApplyTraccarUpdate(update traccar.LocationUpdate, incremental bo
 		batch = append(batch, location)
 	}
 
-	err := s.Upsert(batch...)
+	err := s.Upsert(batch, incremental)
 	if err != nil {
 		return fmt.Errorf("update locations: %w", err)
 	}

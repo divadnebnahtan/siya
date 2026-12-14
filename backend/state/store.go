@@ -17,9 +17,7 @@ type Store struct {
 	changed   chan struct{}
 }
 
-// A nil incoming position updates metadata while retaining the stored position.
-// Older positions are ignored; observation time wins, with server time as a tie-breaker.
-func (s *Store) Upsert(locations ...Location) error {
+func (s *Store) Upsert(locations []Location, incremental bool) error {
 	batch := make([]Location, 0, len(locations))
 	for _, location := range locations {
 		if location.ID <= 0 {
@@ -46,7 +44,7 @@ func (s *Store) Upsert(locations ...Location) error {
 		batch = append(batch, location)
 	}
 
-	if len(batch) == 0 {
+	if len(batch) == 0 && incremental {
 		return nil
 	}
 
@@ -59,6 +57,24 @@ func (s *Store) Upsert(locations ...Location) error {
 	}
 
 	changed := false
+	// removes 'stale' locations from internal state on non-incremental refresh
+	// note stale here means a device that's removed not just offline or not-reporting
+	// i.e. if a device is deleted or Traccar loses access to it
+	if !incremental {
+		present := make(map[int64]struct{}, len(batch))
+
+		for _, location := range batch {
+			present[location.ID] = struct{}{}
+		}
+
+		for id := range s.locations {
+			if _, ok := present[id]; !ok {
+				delete(s.locations, id)
+				changed = true
+			}
+		}
+	}
+
 	for _, location := range batch {
 		current := s.locations[location.ID]
 
