@@ -1,12 +1,15 @@
 package state
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/divadnebnahtan/siya/backend/traccar"
 )
 
+// incremental applies valid positions and reports rejected positions.
+// full validates entire batch before changing store
 func (s *Store) ApplyTraccarUpdate(update traccar.LocationUpdate, incremental bool) error {
 	if update.Err != nil {
 		return update.Err
@@ -24,6 +27,7 @@ func (s *Store) ApplyTraccarUpdate(update traccar.LocationUpdate, incremental bo
 		batch = append(batch, location)
 	}
 
+	var rejected []error
 	for _, position := range positions {
 		location, ok := deviceLocs[position.DeviceID]
 
@@ -44,6 +48,16 @@ func (s *Store) ApplyTraccarUpdate(update traccar.LocationUpdate, incremental bo
 		// - can be edited via pointer
 		// - can be nil
 		location.Position = traccarPosition(position, update.ReceivedAt)
+		if incremental {
+			if location.ID <= 0 {
+				rejected = append(rejected, fmt.Errorf("device ID must be positive: %d", location.ID))
+				continue
+			}
+			if err := location.Position.validate(); err != nil {
+				rejected = append(rejected, fmt.Errorf("device %d: %w", location.ID, err))
+				continue
+			}
+		}
 		batch = append(batch, location)
 	}
 
@@ -52,7 +66,7 @@ func (s *Store) ApplyTraccarUpdate(update traccar.LocationUpdate, incremental bo
 		return fmt.Errorf("update locations: %w", err)
 	}
 
-	return nil
+	return errors.Join(rejected...)
 }
 
 func traccarDeviceLocation(device traccar.Device) Location {
