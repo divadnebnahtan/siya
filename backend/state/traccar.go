@@ -87,12 +87,14 @@ func traccarDeviceLocation(device traccar.Device) Location {
 // converts Traccar API position to internal result.
 // allows one of API handling and internal modelling to change without affecting the other
 func traccarPosition(position traccar.Position, receivedAt time.Time) *Position {
+	const kmphpkn = 1.852 // (km/h)/knot
+
 	// attribute should only be used on pointer fields since it can be nil (unless handled)
 	return &Position{
 		Latitude:      position.Latitude,
 		Longitude:     position.Longitude,
 		Altitude:      position.Altitude,
-		Speed:         position.Speed,
+		Speed:         position.Speed * kmphpkn,
 		Course:        position.Course,
 		Accuracy:      position.Accuracy,
 		Valid:         position.Valid,
