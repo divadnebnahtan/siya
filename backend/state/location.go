@@ -30,6 +30,9 @@ type Position struct {
 	BatteryLevel  *float64 `json:"batteryLevel,omitempty"`  // % (0-100)
 	Charging      *bool    `json:"charging,omitempty"`
 
+	// UTC
+	// RFC 3339 strings in JSON
+	// e.g. 2026-12-15T09:14:03.221Z
 	ObservedAt time.Time `json:"observedAt"`
 	ServerTime time.Time `json:"serverTime,omitzero"`
 	ReceivedAt time.Time `json:"receivedAt"`

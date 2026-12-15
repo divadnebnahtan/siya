@@ -103,9 +103,9 @@ func traccarPosition(position traccar.Position, receivedAt time.Time) *Position 
 		TotalDistance: attribute[float64](position.Attributes, "totalDistance"),
 		BatteryLevel:  attribute[float64](position.Attributes, "batteryLevel"),
 		Charging:      attribute[bool](position.Attributes, "charge"),
-		ObservedAt:    position.FixTime,
-		ServerTime:    position.ServerTime,
-		ReceivedAt:    receivedAt,
+		ObservedAt:    position.FixTime.UTC(),
+		ServerTime:    position.ServerTime.UTC(),
+		ReceivedAt:    receivedAt.UTC(),
 	}
 }
 

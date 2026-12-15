@@ -6,7 +6,7 @@ type LocationUpdate struct {
 	Devices    []Device   `json:"devices"`
 	Positions  []Position `json:"positions"`
 	Events     []Event    `json:"events"`
-	ReceivedAt time.Time  `json:"-"`
+	ReceivedAt time.Time  `json:"-"` // whatever time.Now() records (can be anything if consistent)
 	Err        error      `json:"-"`
 }
 
@@ -56,6 +56,7 @@ type Position struct {
 	DeviceID int64  `json:"deviceId"`
 	Protocol string `json:"protocol"`
 
+	// RFC 3339 w/ UTC designator or offset
 	DeviceTime time.Time `json:"deviceTime"`
 	FixTime    time.Time `json:"fixTime"`
 	ServerTime time.Time `json:"serverTime"`
@@ -70,7 +71,7 @@ type Position struct {
 	Accuracy  float64 `json:"accuracy"` // m
 
 	Network    map[string]any `json:"network"`
-	Attributes map[string]any `json:"attributes"` // distance and totalDistance: m, batteryLevel: & (0–100).
+	Attributes map[string]any `json:"attributes"` // distance, totalDistance: m; batteryLevel: % (0–100)
 }
 
 type Event struct {
