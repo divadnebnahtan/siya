@@ -32,16 +32,7 @@ func (s *Store) Upsert(locations []Location, incremental bool) error {
 		}
 
 		// clone before saving so later changes cannot mutate stored data
-		location = location.clone()
-		p := location.Position
-		// TODO: is this the best place for it?
-		if p != nil {
-			p.ObservedAt = p.ObservedAt.UTC()
-			p.ServerTime = p.ServerTime.UTC()
-			p.ReceivedAt = p.ReceivedAt.UTC()
-		}
-
-		batch = append(batch, location)
+		batch = append(batch, location.clone())
 	}
 
 	if len(batch) == 0 && incremental {
