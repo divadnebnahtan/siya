@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,19 +17,19 @@ import (
 )
 
 func main() {
-	// listen for terminal sigs signals
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sigs)
-
-	err := run(sigs, os.Stdout, os.Stderr)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Stdout, os.Stderr)
+	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(sigs <-chan os.Signal, out, log io.Writer) error {
+func run(ctx context.Context, out, log io.Writer) error {
+	if ctx.Err() != nil {
+		return nil
+	}
 	env, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -38,16 +40,24 @@ func run(sigs <-chan os.Signal, out, log io.Writer) error {
 		return fmt.Errorf("configure Traccar client: %w", err)
 	}
 
-	// empty struct for pure signalling
-	done := make(chan struct{})
-	defer close(done)
+	// cancel() cancels this child context (and its children) even if parent (main) isn't cancelled yet
+	ctx, cancel := context.WithCancel(ctx)
+	// counter of active background goroutines
+	// ensures run doesn't return until all goroutines have exited
+	var workers sync.WaitGroup
+	defer func() {
+		cancel()       // tells workers to stop
+		workers.Wait() // waits until they actually do
+	}()
 
-	// unbuffered for updates from websocket stream
+	// unbuffered channel
+	// - makes bg fetch hand off channel output directly when main selects
+	// - i.e. send and receive always blocks until both have happened
+	// previously restUpdates had buffer 1
+	// - remaining sent update after select loop exited could occupy buffer and block forever (no more reads)
+	// - context allows child functions to abort when the parent context exits
 	socketUpdates := make(chan traccar.LocationUpdate)
-	// buffered for one off REST updates
-	// cap 1 lets a bg fetch send its result without blocking
-	// even if main loop is not reading then
-	restUpdates := make(chan traccar.LocationUpdate, 1)
+	restUpdates := make(chan traccar.LocationUpdate)
 
 	poll := time.NewTimer(0) // fetch right away instead of waiting for poll interval
 	defer poll.Stop()
@@ -69,7 +79,7 @@ func run(sigs <-chan os.Signal, out, log io.Writer) error {
 
 	for {
 		select {
-		case <-sigs:
+		case <-ctx.Done():
 			return nil
 
 		case <-poll.C:
@@ -77,14 +87,26 @@ func run(sigs <-chan os.Signal, out, log io.Writer) error {
 			restUpdating = true
 			// fetch in bg so loop isn't blocked
 			// resolves to next case
-			go func() { restUpdates <- client.FetchLocations() }()
+			// workers.Go registers in WG so workers.Wait on exit knows to wait for this
+			workers.Go(func() {
+				update := client.FetchLocations(ctx)
+				select {
+				case restUpdates <- update:
+				case <-ctx.Done(): // stops waiting on restUpdates being ready-to-receive when context is done
+				}
+			})
 
 		case update := <-restUpdates:
+			if ctx.Err() != nil {
+				return nil
+			}
 			restUpdating = false
 			// start stream only after first refresh
 			if !streamStarted {
 				streamStarted = true
-				go traccar.StreamLocations(client, env, done, socketUpdates)
+				workers.Go(func() {
+					traccar.StreamLocations(ctx, client, env, socketUpdates)
+				})
 			}
 			// can ignore rest update (older) if receiving socket updates
 			if socketUpdating {
@@ -94,8 +116,11 @@ func run(sigs <-chan os.Signal, out, log io.Writer) error {
 			// write fetched REST info to store
 			err := store.ApplyTraccarUpdate(update, false)
 			if err != nil {
-				// logs error but doesn't exit loop
-				fmt.Fprintf(log, "refresh locations: %v\n", err)
+				// only exits loop if logging fails
+				_, err := fmt.Fprintf(log, "refresh locations: %v\n", err)
+				if err != nil {
+					return fmt.Errorf("write refresh log: %w", err)
+				}
 			} else {
 				changed, err = writeSnapshot(&store, encoder)
 				if err != nil {
@@ -107,9 +132,15 @@ func run(sigs <-chan os.Signal, out, log io.Writer) error {
 			poll.Reset(env.PollInterval)
 
 		case update := <-socketUpdates:
+			if ctx.Err() != nil {
+				return nil
+			}
 			// error from websocket
 			if update.Err != nil {
-				fmt.Fprintf(log, "Traccar stream: %v\n", update.Err)
+				_, err := fmt.Fprintf(log, "Traccar stream: %v\n", update.Err)
+				if err != nil {
+					return fmt.Errorf("write stream log: %w", err)
+				}
 				// return to polling mode
 				if socketUpdating && !restUpdating {
 					poll.Reset(0)
@@ -122,7 +153,10 @@ func run(sigs <-chan os.Signal, out, log io.Writer) error {
 			// applyLocations > store.Upsert > close(changed)
 			err := store.ApplyTraccarUpdate(update, true)
 			if err != nil {
-				fmt.Fprintf(log, "refresh streamed locations: %v\n", err)
+				_, err := fmt.Fprintf(log, "refresh streamed locations: %v\n", err)
+				if err != nil {
+					return fmt.Errorf("write streamed refresh log: %w", err)
+				}
 			} else {
 				// only set to true after the first stream request (triggered after a successful REST) is successful
 				// ORDER: startup -> REST req -> REST resp -> socket req -> socket resp -> stop REST

@@ -129,7 +129,9 @@ func NormalizeTraccarBaseURL(baseURL string) (string, error) {
 			return "", errors.New("IPv6 hosts must be valid addresses enclosed in brackets")
 		}
 	}
-	if port := parsed.Port(); port != "" || strings.HasSuffix(parsed.Host, ":") {
+
+	port := parsed.Port()
+	if port != "" || strings.HasSuffix(parsed.Host, ":") {
 		number, err := strconv.ParseUint(port, 10, 16)
 		if err != nil || number == 0 {
 			return "", errors.New("port must be between 1 and 65535")
@@ -139,7 +141,8 @@ func NormalizeTraccarBaseURL(baseURL string) (string, error) {
 }
 
 func lookup(settings map[string]string, key string) (string, bool) {
-	if value, exists := os.LookupEnv(key); exists {
+	value, exists := os.LookupEnv(key)
+	if exists {
 		return value, true
 	}
 	value, exists := settings[key]

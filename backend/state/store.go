@@ -59,7 +59,8 @@ func (s *Store) Upsert(locations []Location, incremental bool) error {
 		}
 
 		for id := range s.locations {
-			if _, ok := present[id]; !ok {
+			_, ok := present[id]
+			if !ok {
 				delete(s.locations, id)
 				changed = true
 			}

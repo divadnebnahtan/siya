@@ -53,7 +53,8 @@ func (s *Store) ApplyTraccarUpdate(update traccar.LocationUpdate, incremental bo
 				rejected = append(rejected, fmt.Errorf("device ID must be positive: %d", location.ID))
 				continue
 			}
-			if err := location.Position.validate(); err != nil {
+			err := location.Position.validate()
+			if err != nil {
 				rejected = append(rejected, fmt.Errorf("device %d: %w", location.ID, err))
 				continue
 			}
