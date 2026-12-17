@@ -1,6 +1,7 @@
 package traccar
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ import (
 	"time"
 )
 
-func (c *Client) FetchLocations() LocationUpdate {
+func (c *Client) FetchLocations(ctx context.Context) LocationUpdate {
 	var devices GetDevicesResponse
 	var positions GetPositionsResponse
 	var devicesErr, positionsErr error
@@ -22,23 +23,21 @@ func (c *Client) FetchLocations() LocationUpdate {
 	// max(devicesLatency, positionsLatency) + overhead < devicesLatency + positionsLatency
 	var requests sync.WaitGroup
 	requests.Go(func() {
-		devices, devicesErr = c.FetchDevices(GetDevicesRequest{})
+		devices, devicesErr = c.FetchDevices(ctx, GetDevicesRequest{})
 	})
 	requests.Go(func() {
-		positions, positionsErr = c.FetchPositions(GetPositionsRequest{})
+		positions, positionsErr = c.FetchPositions(ctx, GetPositionsRequest{})
 	})
 	requests.Wait()
 
-	if devicesErr != nil {
-		return LocationUpdate{Err: devicesErr}
-	}
-	if positionsErr != nil {
-		return LocationUpdate{Err: positionsErr}
+	err := errors.Join(devicesErr, positionsErr)
+	if err != nil {
+		return LocationUpdate{Err: err}
 	}
 	return LocationUpdate{Devices: devices, Positions: positions, ReceivedAt: time.Now()}
 }
 
-func (c *Client) FetchDevices(req GetDevicesRequest) (GetDevicesResponse, error) {
+func (c *Client) FetchDevices(ctx context.Context, req GetDevicesRequest) (GetDevicesResponse, error) {
 	values := make(url.Values)
 	if req.All != nil {
 		values.Set("all", strconv.FormatBool(*req.All))
@@ -66,7 +65,7 @@ func (c *Client) FetchDevices(req GetDevicesRequest) (GetDevicesResponse, error)
 	}
 
 	var devices GetDevicesResponse
-	err := c.get("/devices", values, &devices)
+	err := c.get(ctx, "/devices", values, &devices)
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +73,7 @@ func (c *Client) FetchDevices(req GetDevicesRequest) (GetDevicesResponse, error)
 	return devices, nil
 }
 
-func (c *Client) FetchPositions(req GetPositionsRequest) (GetPositionsResponse, error) {
+func (c *Client) FetchPositions(ctx context.Context, req GetPositionsRequest) (GetPositionsResponse, error) {
 	values := make(url.Values)
 	if req.DeviceID != nil {
 		values.Set("deviceId", strconv.FormatInt(*req.DeviceID, 10))
@@ -90,7 +89,7 @@ func (c *Client) FetchPositions(req GetPositionsRequest) (GetPositionsResponse, 
 	}
 
 	var positions GetPositionsResponse
-	err := c.get("/positions", values, &positions)
+	err := c.get(ctx, "/positions", values, &positions)
 	if err != nil {
 		return nil, err
 	}
@@ -98,9 +97,9 @@ func (c *Client) FetchPositions(req GetPositionsRequest) (GetPositionsResponse, 
 	return positions, nil
 }
 
-func (c *Client) FetchEvent(id int64) (*Event, error) {
+func (c *Client) FetchEvent(ctx context.Context, id int64) (*Event, error) {
 	var event Event
-	err := c.get("/events/"+strconv.FormatInt(id, 10), nil, &event)
+	err := c.get(ctx, "/events/"+strconv.FormatInt(id, 10), nil, &event)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +107,7 @@ func (c *Client) FetchEvent(id int64) (*Event, error) {
 	return &event, nil
 }
 
-func (c *Client) get(route string, query url.Values, out any) error {
+func (c *Client) get(ctx context.Context, route string, query url.Values, out any) error {
 	if c == nil || c.httpClient == nil || c.baseURL == "" {
 		return errors.New("uninitialized Traccar client")
 	}
@@ -119,7 +118,7 @@ func (c *Client) get(route string, query url.Values, out any) error {
 		endpoint += "?" + encoded
 	}
 
-	request, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("build Traccar GET %s: %w", route, err)
 	}
