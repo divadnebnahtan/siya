@@ -145,6 +145,6 @@ func lookup(settings map[string]string, key string) (string, bool) {
 	if exists {
 		return value, true
 	}
-	value, exists := settings[key]
+	value, exists = settings[key]
 	return value, exists
 }
