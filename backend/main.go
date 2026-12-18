@@ -16,9 +16,23 @@ import (
 	"github.com/divadnebnahtan/siya/backend/traccar"
 )
 
+type logger struct{ writer io.Writer }
+
+func (l logger) Write(p []byte) (n int, err error) {
+	prefix := fmt.Sprintf("[%s] ", time.Now().Format(time.TimeOnly))
+	bytes := []byte(prefix)
+
+	result := append(bytes, p...)
+
+	return l.writer.Write(result)
+}
+
 func main() {
+	fmt.Println("EXECUTION STARTED.")
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Stdout, os.Stderr)
+
+	err := run(ctx, logger{os.Stdout}, os.Stderr)
 	stop()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -108,6 +122,7 @@ func run(ctx context.Context, out, log io.Writer) error {
 					traccar.StreamLocations(ctx, client, env, socketUpdates)
 				})
 			}
+
 			// can ignore rest update (older) if receiving socket updates
 			if socketUpdating {
 				continue
@@ -141,10 +156,12 @@ func run(ctx context.Context, out, log io.Writer) error {
 				if err != nil {
 					return fmt.Errorf("write stream log: %w", err)
 				}
+
 				// return to polling mode
 				if socketUpdating && !restUpdating {
 					poll.Reset(0)
 				}
+
 				socketUpdating = false
 				continue
 			}
