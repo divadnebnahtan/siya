@@ -3,15 +3,29 @@ I want to share my location with my friends, and many of them want to share thei
 Why do location sharing apps all suck?
 - Life360, Google Maps: Privacy nightmare if you care about surveillance pricing or car insurance premiums.
 - Apple Find My: now they sing (iOS), now they sob (Android).
-- Naive OwnTracks/Traccar/Dawarich/Overland/Home Assistant Companion/GPSLogger: anyone actually understand how to set these up for social use?
-- Grid, WhereFam: not trusting the server is *too* private for me. I want the benefits of a trusted permanent node.
+- OwnTracks/Traccar/Dawarich/Overland/Home Assistant Companion/GPSLogger: anyone actually understand how to set these up for social use?
+- Grid: Amazing project. Best alternative. Only problem is if I want to make changes, the codebase is 93.3% Dart, 4.6% Shell, 1.2% JS, 0.5% Swift, 0.2% Ruby, 0.1% C (not willing to use any of these)
+- WhereFam: P2P-slop. There are benefits to having a permanent node.
 
 <img src="assets/venn.svg" width=500 />
 
 # SIYA: Single(s) In Your Area
 Self-hosted location sharing app for you and your friends :)
 
-In terms of architecture: the backend is in Go exposing a Chi API; the frontend is in SvelteKit (TS). It connects to an existing Traccar server and exposes a website that acts as the viewing portal for clients, which can be added as a PWA.
+## Architecture:
+
+Backend written in Go
+  - No Traccar server required
+  - HTTP server reads the raw OsmAnd from the Traccar Client
+  - Stores in PostgreSQL + PostGIS
+  - Serves API using Chi
+
+Frontend is in SvelteKit (TS)
+  - PWA
+  - Connects to API
+  - Map TBD
+
+## Advantages and disadvantages
 
 Advantages
 - You alone control the data
@@ -26,15 +40,17 @@ Disadvantages
 
 ## Backend
 
-- [x] Fetch devices and latest positions from Traccar (REST).
-- [x] Store latest positions in memory.
-- [X] Refresh locations continuously (REST).
-- [X] Refresh locations continuously (websockets).
+- [ ] Open HTTP server with basic handler.
+- [ ] Parse request format.
+- [ ] Validate OsmAnd values.
+- [ ] Create/connect basic PostgreSQL DB.
+- [ ] Setup DB OsmAnd schema.
+- [ ] Read and write data to DB.
 - [ ] Setup Chi API.
 - [ ] Stream live locations (REST).
 - [ ] Stream live locations (websockets).
-- [ ] Get history in range from Traccar.
-- [ ] Expose history in range.
+- [ ] Create route for location range.
+- [ ] Add advanced filters to location range.
 
 ## Auth
 
@@ -48,7 +64,7 @@ Disadvantages
 
 ## Frontend
 
-- [ ] Make contact with backend.
+- [ ] Make contact with API.
 - [ ] Map.
 - [ ] Show current locations on map.
 - [ ] Live update functionality (last update time, connection status, stale marker).
