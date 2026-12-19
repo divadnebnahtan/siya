@@ -36,7 +36,7 @@ Advantages
 Disadvantages
 - Requires a server
 - Requires both an app and a website (which can be added as a web app) to function properly. Former for sending, latter for viewing. There is only hate in my heart for app store licensing costs.
-- 
+
 # Roadmap
 
 ## Backend
@@ -44,7 +44,7 @@ Disadvantages
 - [X] Open HTTP server with basic handler.
 - [X] Parse request format.
 - [X] Validate OsmAnd values.
-- [X] Create/connect basic PostgreSQL DB.
+- [ ] Create/connect basic PostgreSQL DB.
 - [ ] Setup DB OsmAnd schema.
 - [ ] Read and write data to DB.
 - [ ] Setup Chi API.
