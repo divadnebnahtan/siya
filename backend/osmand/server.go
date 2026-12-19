@@ -1,6 +1,7 @@
 package osmand
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,18 +12,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/divadnebnahtan/siya/backend/config"
 )
 
-const maxOsmAndLen = 16 << 10 // 16 KB
-const hostname = ":5055"
-const readTimeout = 10 * time.Second
-const writeTimeout = 10 * time.Second
-const shutdownDeadline = 10 * time.Second
-
-func handler(out io.Writer) http.HandlerFunc {
+func handler(out io.Writer, maxBodyBytes int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
@@ -39,8 +35,7 @@ func handler(out io.Writer) http.HandlerFunc {
 			}
 		}
 
-		// Traccar initialises Netty's HttpObjectAggregator with max len 16 KB (16,384 B)
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxOsmAndLen))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 		if err != nil {
 			_, ok := errors.AsType[*http.MaxBytesError](err)
 			if ok {
@@ -82,28 +77,36 @@ func printReport(ctx context.Context, w io.Writer, report OsmAnd) error {
 		report.NotificationToken = new("[redacted]")
 	}
 
-	var line strings.Builder
+	var line bytes.Buffer
 	err = json.NewEncoder(&line).Encode(report)
 	if err != nil {
 		return fmt.Errorf("encode OsmAnd report: %w", err)
 	}
 
-	bytes := []byte(line.String())
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("write OsmAnd report: %w", err)
+	}
 
-	_, err = w.Write(bytes)
+	written, err := w.Write(line.Bytes())
 	if err != nil {
 		return fmt.Errorf("write OsmAnd report: %w", err)
 	}
 
+	if written != line.Len() {
+		return fmt.Errorf("write OsmAnd report: %w", io.ErrShortWrite)
+	}
 	return nil
 }
 
-func RunOsmAndServer(ctx context.Context) error {
+func RunOsmAndServer(ctx context.Context, settings config.OsmAnd) error {
+	if settings.Address == "" || settings.MaxBodyBytes <= 0 || settings.ReadTimeout <= 0 || settings.WriteTimeout <= 0 || settings.ShutdownTimeout <= 0 {
+		return errors.New("OsmAnd server requires an address, a positive body limit, and positive timeouts")
+	}
 	server := &http.Server{
-		Addr:         hostname,
-		Handler:      handler(os.Stdout),
-		ReadTimeout:  readTimeout,
-		WriteTimeout: writeTimeout,
+		Addr:         settings.Address,
+		Handler:      handler(os.Stdout, settings.MaxBodyBytes),
+		ReadTimeout:  settings.ReadTimeout,
+		WriteTimeout: settings.WriteTimeout,
 	}
 
 	var listenConfig net.ListenConfig
@@ -114,17 +117,23 @@ func RunOsmAndServer(ctx context.Context) error {
 		}
 		return fmt.Errorf("listen on %s: %w", server.Addr, err)
 	}
-	log.Printf("OsmAnd HTTP server listening on %s", server.Addr)
+	log.Printf("OsmAnd HTTP server listening on %s", listener.Addr())
 
+	return serveHTTP(ctx, server, listener, settings.ShutdownTimeout)
+}
+
+func serveHTTP(ctx context.Context, server *http.Server, listener net.Listener, shutdownTimeout time.Duration) error {
+	// both cancellation and serve error should shutdown active requests
+	serveCtx, stopServing := context.WithCancel(ctx)
 	var shutdownErr error
 	var shutdown sync.WaitGroup
 	shutdown.Add(1)
 
-	stop := context.AfterFunc(ctx, func() {
+	context.AfterFunc(serveCtx, func() {
 		defer shutdown.Done()
 		// service context is cancelled
 		// so shutdown needs its own deadline
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownDeadline)
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 
 		err := server.Shutdown(shutdownCtx)
@@ -139,10 +148,8 @@ func RunOsmAndServer(ctx context.Context) error {
 		}
 	})
 
-	err = server.Serve(listener)
-	if stop() {
-		shutdown.Done()
-	}
+	err := server.Serve(listener)
+	stopServing()
 
 	shutdown.Wait()
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

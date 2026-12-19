@@ -10,14 +10,15 @@ Why do location sharing apps all suck?
 <img src="assets/venn.svg" width=500 />
 
 # SIYA: Single(s) In Your Area
+
 Self-hosted location sharing app for you and your friends :)
 
 ## Architecture:
 
 Backend written in Go
-  - No Traccar server required
   - HTTP server reads the raw OsmAnd from the Traccar Client
-  - Stores in PostgreSQL + PostGIS
+  - No Traccar server required
+  - Creates a database on an existing PostgreSQL (+PostGIS) instance
   - Serves API using Chi
 
 Frontend is in SvelteKit (TS)
@@ -35,7 +36,7 @@ Advantages
 Disadvantages
 - Requires a server
 - Requires both an app and a website (which can be added as a web app) to function properly. Former for sending, latter for viewing. There is only hate in my heart for app store licensing costs.
-
+- 
 # Roadmap
 
 ## Backend
@@ -43,7 +44,7 @@ Disadvantages
 - [X] Open HTTP server with basic handler.
 - [X] Parse request format.
 - [X] Validate OsmAnd values.
-- [ ] Create/connect basic PostgreSQL DB.
+- [X] Create/connect basic PostgreSQL DB.
 - [ ] Setup DB OsmAnd schema.
 - [ ] Read and write data to DB.
 - [ ] Setup Chi API.
