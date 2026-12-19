@@ -2,17 +2,15 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/divadnebnahtan/siya/backend/config"
 	"github.com/divadnebnahtan/siya/backend/osmand"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/divadnebnahtan/siya/backend/postgres"
 )
 
 func main() {
@@ -32,7 +30,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("load backend configuration: %w", err)
 	}
 
-	pool, err := connectPostgres(ctx, env.DatabaseURL, env.PostgresStartupTimeout)
+	pool, err := postgres.ConnectPostgres(ctx, env.Postgres)
 	if err != nil {
 		return fmt.Errorf("start backend: %w", err)
 	}
@@ -46,32 +44,4 @@ func run(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-func connectPostgres(ctx context.Context, databaseURL string, startupTimeout time.Duration) (*pgxpool.Pool, error) {
-	poolConfig, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		// malformed connection strings can expose secrets
-		return nil, errors.New("invalid PostgreSQL configuration in DATABASE_URL")
-	}
-
-	if poolConfig.ConnConfig.ConnectTimeout <= 0 || poolConfig.ConnConfig.ConnectTimeout > startupTimeout {
-		poolConfig.ConnConfig.ConnectTimeout = startupTimeout
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, startupTimeout)
-	defer cancel()
-
-	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
-	if err != nil {
-		return nil, fmt.Errorf("create PostgreSQL pool: %w", err)
-	}
-
-	err = pool.Ping(ctx)
-	if err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("ping PostgreSQL: %w", err)
-	}
-
-	return pool, nil
 }

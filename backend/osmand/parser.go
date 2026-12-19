@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-func parseOsmAnd(body string) (OsmAnd, error) {
+func parse(body string) (OsmAnd, error) {
 	form, err := url.ParseQuery(body)
 	if err != nil {
 		return OsmAnd{}, fmt.Errorf("decode OsmAnd form: %w", err)

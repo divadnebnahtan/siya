@@ -20,21 +20,27 @@ type OsmAnd struct {
 	ShutdownTimeout time.Duration
 }
 
+type Postgres struct {
+	Address        string
+	StartupTimeout time.Duration
+}
+
 type Environment struct {
-	DatabaseURL            string
-	PostgresStartupTimeout time.Duration
-	OsmAnd                 OsmAnd
+	OsmAnd   OsmAnd
+	Postgres Postgres
 }
 
 func defaultEnv() Environment {
 	return Environment{
-		PostgresStartupTimeout: 10 * time.Second,
 		OsmAnd: OsmAnd{
 			Address:         ":5055",
 			MaxBodyBytes:    16 << 10, // 16 KB
 			ReadTimeout:     10 * time.Second,
 			WriteTimeout:    10 * time.Second,
 			ShutdownTimeout: 10 * time.Second,
+		},
+		Postgres: Postgres{
+			StartupTimeout: 10 * time.Second,
 		},
 	}
 }
@@ -58,7 +64,7 @@ func Load(ctx context.Context) (Environment, error) {
 
 	settings, err := godotenv.UnmarshalBytes(data)
 	if err != nil {
-		// parser errors can contain passwords
+		// parser errors can contain secrets
 		return Environment{}, errors.New("parse .env: invalid dotenv syntax")
 	}
 	return resolve(settings)
@@ -67,21 +73,23 @@ func Load(ctx context.Context) (Environment, error) {
 func resolve(settings map[string]string) (Environment, error) {
 	env := defaultEnv()
 
-	databaseURL, exists := lookup(settings, "DATABASE_URL")
-	if !exists || strings.TrimSpace(databaseURL) == "" {
-		return Environment{}, errors.New("DATABASE_URL is required")
+	postgresAddress, exists := lookup(settings, "POSTGRES_ADDRESS")
+	if !exists || strings.TrimSpace(postgresAddress) == "" {
+		return Environment{}, errors.New("POSTGRES_ADDRESS is required")
 	}
-	env.DatabaseURL = databaseURL
+	env.Postgres.Address = postgresAddress
 
-	if address, exists := lookup(settings, "OSMAND_ADDRESS"); exists {
-		if strings.TrimSpace(address) == "" {
+	osmAndAddress, exists := lookup(settings, "OSMAND_ADDRESS")
+	if exists {
+		if strings.TrimSpace(osmAndAddress) == "" {
 			return Environment{}, errors.New("OSMAND_ADDRESS must not be blank")
 		}
-		env.OsmAnd.Address = address
+		env.OsmAnd.Address = osmAndAddress
 	}
 
-	if value, exists := lookup(settings, "OSMAND_MAX_BODY_BYTES"); exists {
-		limit, err := strconv.ParseInt(value, 10, 64)
+	osmAndMaxBodyBytes, exists := lookup(settings, "OSMAND_MAX_BODY_BYTES")
+	if exists {
+		limit, err := strconv.ParseInt(osmAndMaxBodyBytes, 10, 64)
 		if err != nil || limit <= 0 {
 			return Environment{}, errors.New("OSMAND_MAX_BODY_BYTES must be a positive integer")
 		}
@@ -92,7 +100,7 @@ func resolve(settings map[string]string) (Environment, error) {
 		key   string
 		value *time.Duration
 	}{
-		{"POSTGRES_STARTUP_TIMEOUT", &env.PostgresStartupTimeout},
+		{"POSTGRES_STARTUP_TIMEOUT", &env.Postgres.StartupTimeout},
 		{"OSMAND_READ_TIMEOUT", &env.OsmAnd.ReadTimeout},
 		{"OSMAND_WRITE_TIMEOUT", &env.OsmAnd.WriteTimeout},
 		{"OSMAND_SHUTDOWN_TIMEOUT", &env.OsmAnd.ShutdownTimeout},
