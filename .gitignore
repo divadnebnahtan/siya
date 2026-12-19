@@ -1,3 +1,3 @@
-backend/.env
+.env
 *_test.go
 backend_old/

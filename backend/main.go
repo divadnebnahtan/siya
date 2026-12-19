@@ -1,34 +1,32 @@
 package main
 
 import (
-	"fmt"
-	"io"
-	"net/http"
-	"time"
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/divadnebnahtan/siya/backend/osmand"
 )
 
-func handler(w http.ResponseWriter, r *http.Request) {
-	defer r.Body.Close()
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
-	body, err := io.ReadAll(r.Body)
+	err := run(ctx)
+
+	stop()
 	if err != nil {
-		http.Error(w, "Error reading request body", http.StatusBadRequest)
-		return
+		log.Fatal(err)
 	}
-
-	fmt.Println(string(body))
-
-	w.WriteHeader(http.StatusOK)
 }
 
-func main() {
-	server := &http.Server{
-		Addr:        ":5055",
-		Handler:     http.HandlerFunc(handler),
-		ReadTimeout: 10 * time.Second,
-	}
+func run(ctx context.Context) error {
 
-	fmt.Println("SERVER STARTED :5055")
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-	server.ListenAndServe()
+	err := osmand.RunOsmAndServer(ctx)
+
+	return err
 }
