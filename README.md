@@ -40,9 +40,9 @@ Disadvantages
 
 ## Backend
 
-- [ ] Open HTTP server with basic handler.
-- [ ] Parse request format.
-- [ ] Validate OsmAnd values.
+- [X] Open HTTP server with basic handler.
+- [X] Parse request format.
+- [X] Validate OsmAnd values.
 - [ ] Create/connect basic PostgreSQL DB.
 - [ ] Setup DB OsmAnd schema.
 - [ ] Read and write data to DB.
