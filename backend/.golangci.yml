@@ -2,8 +2,24 @@ version: "2"
 linters:
   default: standard
   enable:
+    - depguard
     - errcheck
     - errorlint
     - govet
     - nilnesserr
     - staticcheck
+    - wrapcheck
+  settings:
+    depguard:
+      rules:
+        backend:
+          deny:
+            - pkg: "C$"
+              desc: Keep backend source pure Go.
+            - pkg: "reflect$"
+              desc: Use compile-time types.
+            - pkg: "unsafe$"
+              desc: Use safe Go operations.
+    errcheck:
+      check-blank: true
+      check-type-assertions: true
